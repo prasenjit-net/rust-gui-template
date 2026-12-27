@@ -82,7 +82,7 @@ Use the one that exists before you draw another.
   All of them stay in the log and under the bell.
 - Dialogs are for decisions and for losing work. Deleting offers Undo instead of asking.
 - Settings take effect and are saved at once.
-- Motion lasts at most 0.2 seconds, and none is left with **Reduce motion**: take durations from
+- Controls move for at most 0.2 seconds, and not at all with **Reduce motion**: take durations from
   `theme::motion()`.
 
 ![Messages in the dark theme](screenshots/feedback-dark.png)

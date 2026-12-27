@@ -31,13 +31,14 @@ pub(crate) struct WindowArgs {
 #[derive(Debug, Subcommand)]
 pub(crate) enum Command {
     /// Report how much of a checklist is done
+    ///
+    /// Exits with 0, with 1 if --fail-if-open is given and something is open,
+    /// and with 2 if the file cannot be read.
     Check(CheckArgs),
     /// Show the licenses of the app and its fonts
     Licenses,
 }
 
-/// Exits with 0, with 1 if --fail-if-open is given and something is open, and
-/// with 2 if the file cannot be read.
 #[derive(Debug, Args)]
 pub(crate) struct CheckArgs {
     /// Checklist file
