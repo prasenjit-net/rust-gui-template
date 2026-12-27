@@ -1,0 +1,27 @@
+schema_version = 1
+
+[[tasks]]
+id = "run"
+label = "Run"
+type = "process"
+command = "cargo"
+args = ["run"]
+group = "build"
+problem_matcher = "cargo"
+
+[[tasks]]
+id = "test"
+label = "Test"
+type = "process"
+command = "cargo"
+args = ["test", "--workspace"]
+group = "test"
+problem_matcher = "cargo"
+
+[[tasks]]
+id = "lint"
+label = "Clippy"
+type = "process"
+command = "cargo"
+args = ["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"]
+problem_matcher = "cargo"

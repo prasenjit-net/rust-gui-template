@@ -1,0 +1,75 @@
+[package]
+name = "starter"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "A desktop app built with Rust and egui"
+license = "MIT"
+repository = "https://github.com/OWNER/starter"
+publish = false
+
+[package.metadata.deb]
+maintainer = "Starter contributors"
+section = "utils"
+priority = "optional"
+# The window libraries are loaded at startup, which $auto cannot see.
+depends = """$auto, libegl1, libgl1, libwayland-client0, libwayland-egl1, \
+libx11-6, libx11-xcb1, libxcb1, libxcursor1, libxi6, libxkbcommon0, \
+libxkbcommon-x11-0"""
+recommends = "xdg-desktop-portal"
+assets = [
+    ["target/release/starter", "usr/bin/starter", "755"],
+    ["assets/icons/app.png", "usr/share/icons/hicolor/1024x1024/apps/starter.png", "644"],
+    ["packaging/linux/app.desktop", "usr/share/applications/starter.desktop", "644"],
+]
+
+[package.metadata.generate-rpm]
+summary = "A desktop app built with Rust and egui"
+assets = [
+    { source = "target/release/starter", dest = "/usr/bin/starter", mode = "755" },
+    { source = "assets/icons/app.png", dest = "/usr/share/icons/hicolor/1024x1024/apps/starter.png", mode = "644" },
+    { source = "packaging/linux/app.desktop", dest = "/usr/share/applications/starter.desktop", mode = "644" },
+]
+
+# By library name, because package names differ between distributions.
+[package.metadata.generate-rpm.requires]
+"libEGL.so.1()(64bit)" = "*"
+"libGL.so.1()(64bit)" = "*"
+"libX11-xcb.so.1()(64bit)" = "*"
+"libX11.so.6()(64bit)" = "*"
+"libXcursor.so.1()(64bit)" = "*"
+"libXi.so.6()(64bit)" = "*"
+"libwayland-client.so.0()(64bit)" = "*"
+"libwayland-egl.so.1()(64bit)" = "*"
+"libxcb.so.1()(64bit)" = "*"
+"libxkbcommon-x11.so.0()(64bit)" = "*"
+"libxkbcommon.so.0()(64bit)" = "*"
+
+[workspace]
+members = ["xtask", "crates/core"]
+default-members = ["."]
+resolver = "3"
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+eframe = "0.38"
+rfd = "0.15"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+starter-core = { path = "crates/core" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSButton", "NSControl", "NSResponder", "NSView", "NSWindow"] }
+raw-window-handle = "0.6"
+winit = { version = "0.30", default-features = false }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
+
+[dev-dependencies]
+egui_kittest = { version = "0.38", features = ["wgpu"] }
+tempfile = "3"
+
+[profile.release]
+lto = "thin"
+strip = "debuginfo"

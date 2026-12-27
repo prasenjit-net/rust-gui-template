@@ -1,0 +1,186 @@
+# Started by hand from the Actions page. Tests and packages the next version,
+# and only then commits it, tags it and publishes a GitHub release.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Part of the version to increase
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+      publish:
+        description: Publish; without this the packages are only built
+        type: boolean
+        default: true
+      homebrew:
+        description: Update the Homebrew cask (needs the secret HOMEBREW_TAP_TOKEN)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  APP_NAME: Starter
+  BIN_NAME: starter
+  APP_DESCRIPTION: A desktop app built with Rust and egui
+
+jobs:
+  prepare:
+    name: Choose the version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Increase the version
+        id: version
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          BUMP: ${{ inputs.bump }}
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          if [[ "$PUBLISH" == true && "$GITHUB_REF" != "refs/heads/$DEFAULT_BRANCH" ]]; then
+            echo "Publish from the default branch ($DEFAULT_BRANCH)" >&2
+            exit 1
+          fi
+          version="$(cargo xtask bump-version "$BUMP")"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "### $APP_NAME $version" >> "$GITHUB_STEP_SUMMARY"
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  package:
+    name: Package
+    needs: prepare
+    uses: ./.github/workflows/package.yml
+    with:
+      ref: ${{ github.sha }}
+      version: ${{ needs.prepare.outputs.version }}
+
+  publish:
+    name: Publish
+    if: inputs.publish
+    needs: [prepare, package]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      TAG: v${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: package-*
+          path: dist
+          merge-multiple: true
+      - name: Check that nothing is missing
+        run: |
+          cd dist
+          for kind in macos windows linux; do
+            ls "$BIN_NAME-$TAG-$kind"-*
+          done
+          for extension in dmg exe msi deb rpm; do
+            ls "$BIN_NAME-$TAG"-*."$extension"
+          done
+          sha256sum "$BIN_NAME-$TAG"-* | tee SHA256SUMS
+      - name: Commit and tag what was tested
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          git fetch origin --tags "refs/heads/$DEFAULT_BRANCH"
+          # A run that is repeated after a failure finds its own tag.
+          if git rev-parse --verify --quiet "refs/tags/$TAG^{commit}" > /dev/null; then
+            if [[ "$(git rev-parse "refs/tags/$TAG^{commit}^")" != "$GITHUB_SHA" ]]; then
+              echo "The tag $TAG belongs to another release" >&2
+              exit 1
+            fi
+            exit 0
+          fi
+          if [[ "$(git rev-parse FETCH_HEAD)" != "$GITHUB_SHA" ]]; then
+            echo "$DEFAULT_BRANCH has moved on since this run began; start a new one" >&2
+            exit 1
+          fi
+          cargo xtask set-version "$VERSION"
+          git add Cargo.toml Cargo.lock assets/macos/Info.plist
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git commit --message "Release $TAG"
+          git tag --annotate "$TAG" --message "$APP_NAME $TAG"
+          git push --atomic origin "HEAD:refs/heads/$DEFAULT_BRANCH" "refs/tags/$TAG"
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$TAG" dist/* --verify-tag --title "$APP_NAME $TAG" --generate-notes
+
+  homebrew:
+    name: Update the Homebrew cask
+    if: inputs.publish && inputs.homebrew
+    needs: [prepare, publish]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Write and push the cask
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          TAP: ${{ github.repository_owner }}/homebrew-tap
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          if [[ -z "$TAP_TOKEN" ]]; then
+            echo "::error::The secret HOMEBREW_TAP_TOKEN is not set. The release is published, but not the cask."
+            exit 1
+          fi
+          gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --pattern '*-macos-ARM64.dmg' --output app.dmg
+          sha="$(sha256sum app.dmg | cut -d' ' -f1)"
+          git clone "https://x-access-token:$TAP_TOKEN@github.com/$TAP.git" tap
+          cd tap
+          mkdir -p Casks
+          cat > "Casks/$BIN_NAME.rb" <<CASK
+          cask "$BIN_NAME" do
+            version "$VERSION"
+            sha256 "$sha"
+
+            url "https://github.com/$GITHUB_REPOSITORY/releases/download/v#{version}/$BIN_NAME-v#{version}-macos-ARM64.dmg"
+            name "$APP_NAME"
+            desc "$APP_DESCRIPTION"
+            homepage "https://github.com/$GITHUB_REPOSITORY"
+
+            depends_on arch: :arm64
+
+            app "$APP_NAME.app"
+
+            # Published builds are not signed or notarized.
+            postflight do
+              system_command "/usr/bin/xattr",
+                             args: ["-dr", "com.apple.quarantine", "#{appdir}/$APP_NAME.app"],
+                             must_succeed: false
+            end
+
+            zap trash: "~/Library/Application Support/$APP_NAME"
+          end
+          CASK
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git add "Casks/$BIN_NAME.rb"
+          if git diff --cached --quiet; then
+            echo "The cask is up to date"
+            exit 0
+          fi
+          git commit --message "$BIN_NAME $VERSION"
+          git push origin HEAD

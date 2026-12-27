@@ -1,0 +1,91 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      package:
+        description: Also build the installers, to try them out
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# A newer push to a pull request makes the older run pointless.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  quality:
+    name: Format and Clippy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  test:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace --locked --no-fail-fast
+      # Fails unless something is still open: an example of the app in a script.
+      - name: Run it from the command line
+        shell: bash
+        run: |
+          cargo run --locked -- check samples/launch-plan.json --open-only
+          if cargo run --locked -- check samples/launch-plan.json --fail-if-open; then
+            echo "The sample has open items, so this should have failed" >&2
+            exit 1
+          fi
+      - name: Bundle the macOS app
+        if: runner.os == 'macOS'
+        run: cargo xtask bundle
+
+  # Security advisories, licenses and sources of the dependencies: deny.toml.
+  dependencies:
+    name: Dependencies
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: EmbarkStudios/cargo-deny-action@v2
+
+  package:
+    name: Package
+    if: github.event_name == 'workflow_dispatch' && inputs.package
+    needs: [quality, test]
+    uses: ./.github/workflows/package.yml
+
+  # template:begin
+  new-project:
+    name: New project from the template
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo xtask init "Paper Boat" --owner someone --description "It floats"
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+  # template:end

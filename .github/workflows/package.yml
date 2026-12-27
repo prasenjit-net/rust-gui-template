@@ -1,0 +1,139 @@
+# Tests and packages the app on every platform. Release and CI both use this;
+# the results are the artifacts of the run.
+name: Package
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit to build; the one of the run if empty
+        type: string
+        default: ''
+      version:
+        description: Version to give the app; the one in Cargo.toml if empty
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+env:
+  APP_NAME: Starter
+  BIN_NAME: starter
+  CARGO_TERM_COLOR: always
+
+jobs:
+  macos:
+    name: macOS
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - &version
+        name: Set the version and name the files after it
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [[ -n "$VERSION" ]]; then
+            cargo xtask set-version "$VERSION"
+          fi
+          version="$(cargo xtask version)"
+          system="$(tr '[:upper:]' '[:lower:]' <<< "$RUNNER_OS")"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "FILE=$BIN_NAME-v$version-$system-$RUNNER_ARCH" >> "$GITHUB_ENV"
+          mkdir -p dist
+      - run: cargo test --workspace --locked
+      - run: cargo xtask bundle --release
+      - name: Package
+        run: |
+          cp "target/$APP_NAME.app/Contents/MacOS/$BIN_NAME" "dist/$FILE"
+          hdiutil create -volname "$APP_NAME" -srcfolder "target/$APP_NAME.app" -ov -format UDZO "dist/$FILE.dmg"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package-macos
+          path: dist/*
+          if-no-files-found: error
+
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - *version
+      - run: cargo test --workspace --locked
+      - run: cargo build --release --locked
+      - name: Start the app
+        shell: pwsh
+        run: tools/start-windows.ps1 "target/release/$env:BIN_NAME.exe" window.png
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: window-windows
+          path: window.png
+          if-no-files-found: ignore
+      - name: Locate or install the WiX Toolset
+        shell: pwsh
+        run: |
+          function Find-Candle {
+            Get-ChildItem -Path "${env:ProgramFiles(x86)}\WiX Toolset v3.*\bin\candle.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          }
+          $candle = Find-Candle
+          if ($null -eq $candle) {
+            choco install wixtoolset --yes --no-progress
+            $candle = Find-Candle
+          }
+          if ($null -eq $candle) { throw "candle.exe was not found after the installation" }
+          "WIX_BIN=$($candle.Directory.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Package
+        shell: pwsh
+        run: |
+          Copy-Item "target\release\$env:BIN_NAME.exe" "dist\$env:FILE.exe"
+          $object = Join-Path $env:RUNNER_TEMP installer.wixobj
+          & "$env:WIX_BIN\candle.exe" -nologo -arch x64 "-dSourceDir=$PWD\target\release" "-dVersion=$env:VERSION" packaging\windows\installer.wxs -out $object
+          if ($LASTEXITCODE -ne 0) { throw "candle failed with exit code $LASTEXITCODE" }
+          & "$env:WIX_BIN\light.exe" -nologo -spdb -out "dist\$env:FILE.msi" $object
+          if ($LASTEXITCODE -ne 0) { throw "light failed with exit code $LASTEXITCODE" }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package-windows
+          path: dist/*
+          if-no-files-found: error
+
+  linux:
+    name: Linux
+    # The oldest supported one: the program needs its C library or a newer one.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - *version
+      - run: cargo test --workspace --locked
+      - run: cargo build --release --locked
+      - name: Install the package builders
+        run: |
+          cargo install --locked cargo-deb --version 3.8.0
+          cargo install --locked cargo-generate-rpm --version 0.21.0
+      - name: Package
+        run: |
+          cp "target/release/$BIN_NAME" "dist/$FILE"
+          cargo deb --no-build --output "dist/$FILE.deb"
+          cargo generate-rpm -o "dist/$FILE.rpm"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package-linux
+          path: dist/*
+          if-no-files-found: error

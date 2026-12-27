@@ -1,0 +1,28 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "App",
+      "type": "lldb",
+      "request": "launch",
+      "cargo": { "args": ["build", "--bin", "starter"] },
+      "args": ["--fresh"],
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "App with the sample file",
+      "type": "lldb",
+      "request": "launch",
+      "cargo": { "args": ["build", "--bin", "starter"] },
+      "args": ["--fresh", "samples/launch-plan.json"],
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "Tests of the app",
+      "type": "lldb",
+      "request": "launch",
+      "cargo": { "args": ["test", "--no-run", "--bin", "starter"] },
+      "cwd": "${workspaceFolder}"
+    }
+  ]
+}

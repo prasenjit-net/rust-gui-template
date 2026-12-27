@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The UpgradeCode identifies the app forever: never change it after a release. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product
+      Id="*"
+      Name="Starter"
+      Language="1033"
+      Version="$(var.Version)"
+      Manufacturer="Starter contributors"
+      UpgradeCode="6B1E0C52-41D7-4C0B-9E0A-3B2B4C7A91D5">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Starter is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLFOLDER" Name="Starter">
+          <Component Id="AppExecutable" Guid="*">
+            <File Id="appExe" Source="$(var.SourceDir)\starter.exe" KeyPath="yes">
+              <Shortcut Id="startMenu" Directory="ProgramMenuFolder" Name="Starter" WorkingDirectory="INSTALLFOLDER" Advertise="yes" />
+            </File>
+          </Component>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder" />
+    </Directory>
+
+    <Feature Id="App" Title="Starter" Level="1">
+      <ComponentRef Id="AppExecutable" />
+    </Feature>
+  </Product>
+</Wix>

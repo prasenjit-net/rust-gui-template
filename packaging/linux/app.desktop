@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Starter
+Comment=A desktop app built with Rust and egui
+Exec=starter %f
+Icon=starter
+Terminal=false
+Categories=Utility;
+MimeType=application/json;

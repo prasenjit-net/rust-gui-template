@@ -1,0 +1,8 @@
+{
+  "title": "Launch plan",
+  "items": [
+    { "title": "Name the app", "done": true, "priority": "high" },
+    { "title": "Draw an icon", "done": true },
+    { "title": "Write the first release notes", "priority": "low", "note": "GitHub drafts them from merged pull requests." }
+  ]
+}
