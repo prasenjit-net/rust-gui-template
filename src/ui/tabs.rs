@@ -39,12 +39,7 @@ pub(crate) fn show(ui: &mut Ui, app: &App, commands: &mut Vec<Command>) {
 
 fn tab(ui: &mut Ui, app: &App, index: usize, page: Page, commands: &mut Vec<Command>) {
     let active = index == app.active;
-    let document = page == Page::Checklist;
-    let name = if document {
-        app.document.name()
-    } else {
-        page.name().into()
-    };
+    let name = app.name(page);
     let font = theme::medium(theme::BODY);
     let text = widgets::text_width(ui, &name, font.clone()).min(170.0);
     let size = vec2(11.0 + 16.0 + 7.0 + text + 6.0 + 22.0 + 5.0, HEIGHT);
@@ -84,7 +79,7 @@ fn tab(ui: &mut Ui, app: &App, index: usize, page: Page, commands: &mut Vec<Comm
         let fill = colors().control_hover;
         ui.painter().rect_filled(button, 5.0, fill);
     }
-    if document && app.document.dirty() && !close.hovered() {
+    if app.dirty(page) && !close.hovered() {
         widgets::lamp_dot(ui, button.center());
     } else if active || hovered || close.has_focus() {
         icons::paint(ui.painter(), button.center(), 12.0, Icon::Cross, ink);

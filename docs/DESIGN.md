@@ -20,6 +20,8 @@ live.
 - Color is never the only sign. An icon, a word or a shape says the same.
 - Surfaces rise in steps: `canvas`, `pane`, `raise`, `over`. Only menus, dialogs and toasts cast a
   shadow.
+- Code has colors of its own, in `syntax`. They only tell words apart, so nothing outside of the
+  editor uses them. What was found has a yellow frame, thicker around the current one.
 - There are three themes, and each defines every role. Tests check that text has a contrast of at
   least 4.5:1 and marks 3:1. When you combine two colors in a new way, add the pair to those tests.
 
@@ -32,6 +34,7 @@ live.
 | Corners of panes, controls, rows | 10, 7, 6 |
 | Buttons and fields | 28 high |
 | Rows | 28, or 34 when roomy: `theme::row_height()` |
+| Lines of code | 18, 20 or 25: `theme::editor_text()` |
 | Text | 19 page, 15 group or dialog, 13 body, 11.5 remarks |
 | Smallest window | 680×460 |
 
@@ -55,6 +58,7 @@ Use the one that exists before you draw another.
 | More values | `choice` |
 | Parts of one thing | `sections` |
 | Text | `field`, `text_area`, `search_field`, `password_field` |
+| Files, code and anything long | `Editor`, from `crates/editor` |
 | A list | `list_row`, with `row_menu` for what can be done with a row |
 | The top of a pane | `panel_header` |
 | A pane without content | `empty`, with what to do next |
@@ -81,6 +85,7 @@ Use the one that exists before you draw another.
 
   All of them stay in the log and under the bell.
 - Dialogs are for decisions and for losing work. Deleting offers Undo instead of asking.
+- One question covers everything that would be lost, and names it: quitting never asks twice.
 - Settings take effect and are saved at once.
 - Controls move for at most 0.2 seconds, and not at all with **Reduce motion**: take durations from
   `theme::motion()`.
@@ -97,5 +102,8 @@ Use the one that exists before you draw another.
 ## Keyboard and screen readers
 
 - Everything works without a mouse, and what has the keyboard shows a yellow edge.
+- In the editor, Tab indents. Escape first goes back to one caret and then leaves the text, so the
+  keyboard is never caught in it.
+- What takes the keyboard for a while, such as a dialog or the search, gives it back to the text.
 - Every control has a name. For an icon it is the tooltip.
 - ⌘ on macOS is Ctrl elsewhere. `widgets::shortcut` writes both.

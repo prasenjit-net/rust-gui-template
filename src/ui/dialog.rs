@@ -7,13 +7,17 @@ use super::{
 use crate::{
     APP_NAME,
     app::{App, Command, Dialog, Next},
-    settings::{Settings, ThemeChoice},
+    settings::{Settings, TextSize, ThemeChoice},
 };
 use eframe::egui::{Align, Context, Id, Key, Layout, Modal, RichText, ScrollArea, Sense, Ui, vec2};
 
 pub(crate) fn show(app: &mut App, ctx: &Context, commands: &mut Vec<Command>) {
     let settings = app.settings;
-    let document = app.document.name();
+    let at_risk = match &app.dialog {
+        Some(Dialog::Unsaved(next)) => app.at_risk(next),
+        _ => Vec::new(),
+    };
+    let at_risk: Vec<_> = at_risk.into_iter().map(|page| app.name(page)).collect();
     let Some(dialog) = &mut app.dialog else {
         return;
     };
@@ -30,7 +34,7 @@ pub(crate) fn show(app: &mut App, ctx: &Context, commands: &mut Vec<Command>) {
                 Dialog::Settings => settings_form(ui, settings, commands),
                 Dialog::About => about(ui, commands),
                 Dialog::Rename { id, title } => rename(ui, *id, title, commands),
-                Dialog::Unsaved(next) => unsaved(ui, *next, &document, commands),
+                Dialog::Unsaved(next) => unsaved(ui, next, &at_risk, commands),
             }
         });
     if modal.should_close() && commands.is_empty() {
@@ -74,23 +78,31 @@ fn rename(ui: &mut Ui, id: u64, title: &mut String, commands: &mut Vec<Command>)
     });
 }
 
-fn unsaved(ui: &mut Ui, next: Next, document: &str, commands: &mut Vec<Command>) {
+fn unsaved(ui: &mut Ui, next: &Next, names: &[String], commands: &mut Vec<Command>) {
     heading(ui, "Save your changes?");
     let what = match next {
-        Next::New => "starting a new file",
-        Next::Open => "opening another file",
+        Next::New => "starting a new one",
+        Next::Open(_) => "opening another one",
+        Next::Close(_) => "closing it",
         Next::Quit => "quitting",
     };
-    let text = format!("{document} has changes that are lost by {what} without saving.");
+    let text = match names {
+        [name] => format!("{name} has changes that are lost by {what} without saving."),
+        _ => {
+            let names = names.join(", ");
+            format!("These files have changes that are lost by {what} without saving: {names}.")
+        }
+    };
+    let save = if names.len() > 1 { "Save all" } else { "Save" };
     ui.label(RichText::new(text).color(colors().muted));
     buttons(ui, |ui| {
-        if widgets::primary(ui, true, "Save").clicked() {
-            commands.push(Command::SaveAnd(next));
+        if widgets::primary(ui, true, save).clicked() {
+            commands.push(Command::SaveAnd(next.clone()));
         }
         cancel(ui, commands);
         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
             if widgets::danger(ui, true, "Don’t save").clicked() {
-                commands.push(Command::Discard(next));
+                commands.push(Command::Discard(next.clone()));
             }
         });
     });
@@ -142,12 +154,21 @@ fn settings_form(ui: &mut Ui, settings: Settings, commands: &mut Vec<Command>) {
             let choices = [(false, "Off"), (true, "On")];
             widgets::segmented(ui, &mut appearance.reduce_motion, &choices);
         });
+        let help = "Of the text in the editor";
+        widgets::setting(ui, "Text size", help, |ui| {
+            let sizes = [
+                (TextSize::Small, "Small"),
+                (TextSize::Medium, "Medium"),
+                (TextSize::Large, "Large"),
+            ];
+            widgets::segmented(ui, &mut appearance.text_size, &sizes);
+        });
         if appearance != settings.appearance {
             commands.push(Command::SetAppearance(appearance));
         }
         let mut reopen = settings.reopen;
-        let help = "Continue with the file that was open last";
-        widgets::setting(ui, "Reopen the last file", help, |ui| {
+        let help = "Continue with what was open last";
+        widgets::setting(ui, "Reopen the last files", help, |ui| {
             let choices = [(false, "Off"), (true, "On")];
             widgets::segmented(ui, &mut reopen, &choices);
         });

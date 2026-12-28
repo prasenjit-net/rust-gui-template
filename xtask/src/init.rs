@@ -131,17 +131,17 @@ impl Project {
 }
 
 fn apply(root: &Path, project: &Project) -> Result<(), Box<dyn Error>> {
-    // The core crate is written with an underscore in Rust code.
-    let (core, new_core) = (
-        format!("{}_core", PACKAGE.replace('-', "_")),
-        format!("{}_core", project.package.replace('-', "_")),
+    // Rust code writes the other crates with an underscore, like app_core.
+    let (crates, new_crates) = (
+        format!("{}_", PACKAGE.replace('-', "_")),
+        format!("{}_", project.package.replace('-', "_")),
     );
     let upgrade_code = random_guid();
     // Where several match, the first one counts.
     let mut names = vec![
         (BUNDLE_ID, project.id.as_str()),
         (UPGRADE_CODE, upgrade_code.as_str()),
-        (core.as_str(), new_core.as_str()),
+        (crates.as_str(), new_crates.as_str()),
         (APP_NAME, project.name.as_str()),
         (PACKAGE, project.package.as_str()),
     ];
@@ -347,6 +347,9 @@ mod tests {
         let manifest = fs::read_to_string(copy.join("Cargo.toml")).unwrap();
         assert!(manifest.starts_with("[package]\nname = \"paper-boat\"\n"));
         assert!(manifest.contains("https://github.com/me/paper-boat"));
+        assert!(manifest.contains("paper-boat-editor = { path = \"crates/editor\" }"));
+        let code = fs::read_to_string(copy.join("src/ui/editor.rs")).unwrap();
+        assert!(code.contains("use paper_boat_editor::"));
         assert!(!copy.join(THIS_FILE).exists());
         fs::remove_dir_all(copy).unwrap();
     }

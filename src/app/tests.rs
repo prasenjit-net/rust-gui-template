@@ -4,7 +4,10 @@
 use super::*;
 use eframe::egui::accesskit::Role;
 use egui_kittest::{Harness, kittest::Queryable};
+
 use std::fs;
+
+mod text_files;
 
 type Window = Harness<'static, App>;
 
@@ -84,7 +87,9 @@ fn every_page_fits_in_every_theme_and_size() {
             app.layout.details = true;
             app.layout.log = size[1] > 500.0;
             app.selected = Some(app.document.content.items[1].id);
-            app.tabs = vec![Page::Checklist];
+            app.add_file(None, "let long = \"line\"; ".repeat(40));
+            app.edit_text(&Command::Find { replace: true });
+            app.tabs = vec![Page::Checklist, Page::File(1)];
             app.tabs.extend(Page::GALLERY);
             let count = app.tabs.len();
             let mut harness = sized_window(app, size);
@@ -257,10 +262,21 @@ fn a_file_that_cannot_be_read_is_reported() {
     let path = folder.path().join("broken.json");
     fs::write(&path, "{").unwrap();
     let harness = window(App::restored(None, Some(path.clone())));
+    let state = harness.state();
+    assert!(state.document.path.is_none());
+    // It can still be mended by hand.
+    assert_eq!(state.active_file().unwrap().buffer.text(), "{");
+    assert_eq!(
+        state.notices.history()[0].text,
+        "Opened broken.json as text"
+    );
+
+    fs::write(&path, [0xff, 0xfe]).unwrap();
+    let harness = window(App::restored(None, Some(path)));
     let notice = &harness.state().notices.history()[0];
     assert_eq!(notice.severity, Severity::Error);
     assert!(notice.text.contains("broken.json"), "{}", notice.text);
-    assert!(harness.state().document.path.is_none());
+    assert!(harness.state().files.is_empty());
 }
 
 #[test]
@@ -272,7 +288,7 @@ fn tabs_close_and_move() {
     };
     app.move_tab(1, 2);
     assert_eq!(app.page(), Some(Page::Controls));
-    app.close_tab(0);
+    app.remove_tab(0);
     assert_eq!(app.tabs, [Page::Charts, Page::Controls]);
     assert_eq!(app.page(), Some(Page::Controls));
     let mut harness = window(app);

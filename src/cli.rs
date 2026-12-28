@@ -18,7 +18,7 @@ pub(crate) struct Cli {
 /// How the desktop app starts.
 #[derive(Debug, Default, Args)]
 pub(crate) struct WindowArgs {
-    /// Checklist to open in the desktop app
+    /// Checklist or text file to open in the desktop app
     pub(crate) file: Option<PathBuf>,
     /// Theme to start with, instead of the one in the settings
     #[arg(long, value_enum)]

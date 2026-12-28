@@ -11,6 +11,8 @@ use std::{
 #[serde(default)]
 pub(crate) struct Workspace {
     pub(crate) file: Option<PathBuf>,
+    /// Text files, in the order of their tabs.
+    pub(crate) texts: Vec<PathBuf>,
     pub(crate) layout: Layout,
 }
 

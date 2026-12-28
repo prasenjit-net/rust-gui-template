@@ -1,10 +1,11 @@
 //! Colors, fonts and metrics. Every component takes them from here, and the
 //! tests below check that they stay readable. `docs/DESIGN.md` has the rules.
-use crate::settings::{Appearance, ThemeChoice};
+use crate::settings::{Appearance, TextSize, ThemeChoice};
 use eframe::egui::{
     self, Color32, Context, CornerRadius, FontFamily, FontId, Frame, Margin, Shadow, Stroke,
     TextStyle, ThemePreference, ViewportCommand, style::ScrollAnimation, vec2,
 };
+use starter_editor::SyntaxColors;
 use std::{cell::Cell, sync::LazyLock};
 
 /// Corner radii: panes and dialogs, then buttons and fields, then rows.
@@ -73,6 +74,8 @@ pub(crate) struct Palette {
     pub(crate) info: Color32,
     /// The lines of a chart, in this order.
     pub(crate) series: [Color32; 4],
+    /// Code in the editor.
+    pub(crate) syntax: SyntaxColors,
     scrim: Color32,
     shadow: Color32,
 }
@@ -86,6 +89,30 @@ const fn hex(rgb: u32) -> Color32 {
 fn clear(rgb: u32, alpha: u8) -> Color32 {
     let [_, red, green, blue] = rgb.to_be_bytes();
     Color32::from_rgba_unmultiplied(red, green, blue, alpha)
+}
+
+/// Comments, strings, numbers, keywords, types, functions, properties, tags.
+fn syntax(colors: [u32; 8]) -> SyntaxColors {
+    let [
+        comment,
+        string,
+        number,
+        keyword,
+        type_name,
+        function,
+        property,
+        tag,
+    ] = colors.map(hex);
+    SyntaxColors {
+        comment,
+        string,
+        number,
+        keyword,
+        type_name,
+        function,
+        property,
+        tag,
+    }
 }
 
 static NIGHT: LazyLock<Palette> = LazyLock::new(|| Palette {
@@ -120,6 +147,9 @@ static NIGHT: LazyLock<Palette> = LazyLock::new(|| Palette {
     success: hex(0x5fcf98),
     info: hex(0x4f9dff),
     series: [0x4f9dff, 0x5fcf98, 0xf0a95b, 0xc49bff].map(hex),
+    syntax: syntax([
+        0x8a93a6, 0xa8d38d, 0xf3a680, 0x7fb4ff, 0x6fd3c4, 0xffd88a, 0xe79dc2, 0x7fb4ff,
+    ]),
     scrim: clear(0x07080b, 176),
     shadow: Color32::from_black_alpha(140),
 });
@@ -157,6 +187,9 @@ static DAY: LazyLock<Palette> = LazyLock::new(|| Palette {
     success: hex(0x11703f),
     info: hex(0x0a5fc9),
     series: [0x0a5fc9, 0x11703f, 0xb06200, 0x7335b8].map(hex),
+    syntax: syntax([
+        0x626d7d, 0x3c7420, 0xad4514, 0x0b55b8, 0x08766a, 0x855800, 0xa82f72, 0x0b55b8,
+    ]),
     scrim: clear(0x1a1f28, 102),
     shadow: Color32::from_black_alpha(70),
 });
@@ -193,6 +226,9 @@ static CONTRAST: LazyLock<Palette> = LazyLock::new(|| Palette {
     success: hex(0x73f0ae),
     info: hex(0x7ec1ff),
     series: [0x7ec1ff, 0x73f0ae, 0xffbe70, 0xd9bdff].map(hex),
+    syntax: syntax([
+        0xc0c0c0, 0xbff09c, 0xffb994, 0x8fc4ff, 0x7df0df, 0xffe08a, 0xffaed6, 0x8fc4ff,
+    ]),
     scrim: Color32::from_black_alpha(204),
     shadow: Color32::from_black_alpha(140),
 });
@@ -219,12 +255,18 @@ struct Current {
     theme: Theme,
     roomy: bool,
     reduce_motion: bool,
+    text_size: TextSize,
 }
 
 thread_local! {
     /// What the window being drawn uses. Widgets are far from the settings.
     static CURRENT: Cell<Current> = const {
-        Cell::new(Current { theme: Theme::Night, roomy: false, reduce_motion: false })
+        Cell::new(Current {
+            theme: Theme::Night,
+            roomy: false,
+            reduce_motion: false,
+            text_size: TextSize::Medium,
+        })
     };
 }
 
@@ -274,6 +316,16 @@ pub(crate) fn semibold(size: f32) -> FontId {
 /// Code, keys and numbers in columns.
 pub(crate) fn mono(size: f32) -> FontId {
     FontId::monospace(size)
+}
+
+/// The font of the editor and the height of its lines.
+pub(crate) fn editor_text() -> (FontId, f32) {
+    let (size, line) = match CURRENT.get().text_size {
+        TextSize::Small => (12.0, 18.0),
+        TextSize::Medium => (13.0, 20.0),
+        TextSize::Large => (16.0, 25.0),
+    };
+    (mono(size), line)
 }
 
 /// The frame of dialogs, toasts and other things that float above the window.
@@ -339,6 +391,7 @@ pub(crate) fn begin_frame(ctx: &Context, appearance: &Appearance) {
         },
         roomy: appearance.roomy,
         reduce_motion: appearance.reduce_motion,
+        text_size: appearance.text_size,
     });
 }
 
@@ -494,6 +547,35 @@ mod tests {
                     ratio >= 4.5,
                     "{theme:?}: {foreground:?} as {name} is {ratio:.2}:1"
                 );
+            }
+        }
+    }
+
+    /// On the pane, the line of the caret, and what is selected.
+    #[test]
+    fn code_is_readable_in_every_theme() {
+        for theme in ALL {
+            let colors = theme.palette();
+            let tint = colors
+                .text
+                .gamma_multiply(starter_editor::CURRENT_LINE_TINT);
+            let line = colors.pane.blend(tint);
+            let code = colors.syntax;
+            for color in [
+                colors.text,
+                code.comment,
+                code.string,
+                code.number,
+                code.keyword,
+                code.type_name,
+                code.function,
+                code.property,
+                code.tag,
+            ] {
+                for (surface, least) in [(colors.pane, 4.5), (line, 4.5), (colors.selection, 2.5)] {
+                    let ratio = contrast(color, surface);
+                    assert!(ratio >= least, "{theme:?}: {color:?} is {ratio:.2}:1");
+                }
             }
         }
     }

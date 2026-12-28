@@ -38,7 +38,7 @@ icon: ## Redraw the app icon
 screenshots: ## Take pictures of every page into target/screenshots, and of some into docs
 	mkdir -p target/screenshots docs/screenshots
 	APP_SCREENSHOTS="$(CURDIR)/target/screenshots" cargo test --bins screenshots
-	cd target/screenshots && cp checklist-dark.png checklist-light.png controls-light.png feedback-dark.png palette.png "$(CURDIR)/docs/screenshots"
+	cd target/screenshots && cp checklist-dark.png checklist-light.png controls-light.png feedback-dark.png palette.png text-dark.png "$(CURDIR)/docs/screenshots"
 
 bump: ## Increase the version; LEVEL=patch|minor|major
 	cargo xtask bump-version $(or $(LEVEL),patch)

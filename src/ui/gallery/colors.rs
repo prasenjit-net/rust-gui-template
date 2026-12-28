@@ -47,6 +47,22 @@ pub(super) fn show(ui: &mut Ui) {
             "Yellow marks where you are and what waits for you. Blue marks what you can do or what is running.",
         );
     });
+    group(ui, "Code", |ui| {
+        let syntax = colors.syntax;
+        swatches(
+            ui,
+            &[
+                ("comment", syntax.comment),
+                ("string", syntax.string),
+                ("number", syntax.number),
+                ("keyword", syntax.keyword),
+                ("type_name", syntax.type_name),
+                ("function", syntax.function),
+                ("property", syntax.property),
+                ("tag", syntax.tag),
+            ],
+        );
+    });
     group(ui, "Type", |ui| {
         ui.spacing_mut().item_spacing.y = 8.0;
         for (font, name) in [

@@ -4,6 +4,7 @@
 mod charts;
 mod colors;
 mod controls;
+mod editor;
 mod feedback;
 mod lists;
 
@@ -16,16 +17,18 @@ use eframe::egui::{Frame, Margin, RichText, ScrollArea, Ui};
 pub(crate) struct Gallery {
     controls: controls::State,
     lists: lists::State,
+    editor: editor::State,
 }
 
 pub(crate) fn show(ui: &mut Ui, page: Page, app: &mut App, commands: &mut Vec<Command>) {
     let intro = match page {
         Page::Controls => "Buttons, choices and fields, all from ui/widgets.rs.",
         Page::Lists => "Rows with menus, a tree, and a table that can be edited.",
+        Page::Editor => "Text and code, from crates/editor. Text files open in it.",
         Page::Feedback => "What the app says, and where: status line, toast, dialog.",
         Page::Charts => "Lines and bars in the colors of the theme.",
         Page::Colors => "The roles of colors, text sizes and icons.",
-        Page::Checklist => "",
+        Page::Checklist | Page::File(_) => "",
     };
     ScrollArea::vertical()
         .id_salt(page)
@@ -39,10 +42,11 @@ pub(crate) fn show(ui: &mut Ui, page: Page, app: &mut App, commands: &mut Vec<Co
                 match page {
                     Page::Controls => controls::show(ui, &mut app.gallery.controls),
                     Page::Lists => lists::show(ui, &mut app.gallery.lists),
+                    Page::Editor => editor::show(ui, &mut app.gallery.editor),
                     Page::Feedback => feedback::show(ui, app, commands),
                     Page::Charts => charts::show(ui),
                     Page::Colors => colors::show(ui),
-                    Page::Checklist => {}
+                    Page::Checklist | Page::File(_) => {}
                 }
                 ui.add_space(12.0);
             });

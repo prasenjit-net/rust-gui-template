@@ -8,6 +8,8 @@ for the look. Read the one that applies before you change something.
 
 - `crates/core` has no egui and no window code. `src/ui` never reads or writes files, opens native
   dialogs or starts threads: it returns a `Command`, and `App::apply` acts on it.
+- `crates/editor` knows nothing about the app: what it needs to know goes into its `Options`, and
+  `crates/editor/src/text` has no egui either.
 - Take every color, size and font from `src/ui/theme.rs`, and every control from
   `src/ui/widgets.rs`. No hex values elsewhere. A new pair of colors gets a contrast test.
 - Everything that can be clicked needs a name for screen readers (`widget_info`, or `named`). The

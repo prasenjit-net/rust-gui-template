@@ -30,7 +30,8 @@ your icon in [tools/gen_app_icon.py](tools/gen_app_icon.py), and replace the exa
 | --- | --- |
 | **Window** | Sidebar, tabs, details and log panes that resize and are remembered; menus, command palette, shortcuts, status line |
 | **Look** | Dark, light and high contrast themes with tested contrast, two row heights, reduced motion; rules in [docs/DESIGN.md](docs/DESIGN.md) |
-| **Components** | Buttons, switches, segments, fields, rows with menus, tree, editable table, badges, progress, charts, toasts, dialogs, 25 icons |
+| **Components** | Buttons, switches, segments, fields, rows with menus, tree, editable table, badges, progress, charts, toasts, dialogs, 31 icons |
+| **Editor** | Text files in tabs: several carets, folding, colors for 22 languages, find and replace, input methods, screen readers; a crate of its own |
 | **Behavior** | Unsaved changes are asked about, deleting offers Undo, files are saved atomically, slow work runs in the background and can be cancelled |
 | **Command line** | `check` as an example command with switches, exit codes and JSON output |
 | **Tests** | Clicking and typing through the whole window without a display, and screenshots of every page |
@@ -42,7 +43,10 @@ your icon in [tools/gen_app_icon.py](tools/gen_app_icon.py), and replace the exa
 
 The example is a checklist. To replace it, begin with [crates/core](crates/core), which holds the
 document and its file format, then `src/ui/checklist.rs` and `src/ui/details.rs`. The gallery in
-`src/ui/gallery` can stay as a reference or go.
+`src/ui/gallery` can stay as a reference or go. If your app has no use for text files,
+[CONTRIBUTING.md](CONTRIBUTING.md) says how to take the editor out.
+
+![The text editor in the dark theme](docs/screenshots/text-dark.png)
 
 ---
 
@@ -72,15 +76,29 @@ anyway.
 
 ## Use
 
-Open a checklist with **File > Open**, or name it on the command line:
+Open a checklist or a text file with **File > Open**, or name it on the command line:
 
 ```sh
 starter samples/launch-plan.json
+starter samples/release-notes.md
 starter --theme light --fresh        # without your settings and last session
 ```
 
 ⌘K, or Ctrl+K outside of macOS, finds every command, page and item. The menus show the other
 shortcuts.
+
+Text files each get a tab, up to a size of 2 MB. In them, ⌘ stands for Ctrl outside of macOS:
+
+| To | Press |
+| --- | --- |
+| Find, replace | ⌘F, ⌘R |
+| Add a caret | Alt and a click |
+| Add one above or below | ⌘⌥↑ and ⌘⌥↓ on macOS, Ctrl+Alt on Windows, Shift+Alt on Linux |
+| Select a block of columns | Shift+Alt and drag |
+| Select the word, then the next one like it | ⌘D |
+| Select all like it | ⇧⌘L |
+| Put a caret at the end of every selected line | Shift+Alt+I |
+| Leave the text, so that Tab moves on | Escape |
 
 `check` reports on a checklist without opening a window, for scripts and CI:
 

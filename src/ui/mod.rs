@@ -4,6 +4,7 @@ mod chart;
 mod checklist;
 mod details;
 mod dialog;
+mod editor;
 mod finder;
 pub(crate) mod gallery;
 pub(crate) mod icons;
@@ -121,6 +122,11 @@ pub(crate) fn workbench(app: &mut App, ui: &mut Ui, commands: &mut Vec<Command>)
 fn page(ui: &mut Ui, app: &mut App, commands: &mut Vec<Command>) {
     match app.page() {
         Some(Page::Checklist) => checklist::show(ui, app, commands),
+        Some(Page::File(id)) => {
+            if let Some(file) = app.file_mut(id) {
+                editor::show(ui, file, commands);
+            }
+        }
         Some(page) => gallery::show(ui, page, app, commands),
         None => {
             let text = "Pick a page at the left, or search for something to do.";

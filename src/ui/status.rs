@@ -6,10 +6,12 @@ use super::{
     theme::{self, colors},
     widgets,
 };
-use crate::app::{App, Command, Page, notices::Severity};
+use crate::app::{App, Command, Page, files::TextFile, notices::Severity};
 use eframe::egui::{
     Align, Align2, Layout, Response, Role, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2,
 };
+use starter_editor::text::line_column;
+use std::path::Path;
 
 pub(crate) fn show(ui: &mut Ui, app: &App, commands: &mut Vec<Command>) {
     let rect = ui.max_rect().shrink2(vec2(8.0, 0.0));
@@ -18,17 +20,17 @@ pub(crate) fn show(ui: &mut Ui, app: &App, commands: &mut Vec<Command>) {
         .layout(Layout::left_to_right(Align::Center));
     ui.scope_builder(builder, |ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
-        let progress = app.document.content.progress();
-        let text = format!("{} of {} done", progress.done, progress.total);
-        let place = match &app.document.path {
-            Some(path) => path.display().to_string(),
-            None => "Not saved yet".into(),
-        };
-        if entry(ui, Icon::Check, &text, &text)
-            .on_hover_text(place)
-            .clicked()
-        {
-            commands.push(Command::Show(Page::Checklist));
+        if let Some(file) = app.active_file() {
+            text_facts(ui, file);
+        } else {
+            let progress = app.document.content.progress();
+            let text = format!("{} of {} done", progress.done, progress.total);
+            if entry(ui, Icon::Check, &text, &text)
+                .on_hover_text(place(app.document.path.as_deref()))
+                .clicked()
+            {
+                commands.push(Command::Show(Page::Checklist));
+            }
         }
         widgets::rest(ui, |ui| {
             let (sun, name) = match theme::current() {
@@ -51,6 +53,37 @@ pub(crate) fn show(ui: &mut Ui, app: &App, commands: &mut Vec<Command>) {
             }
         });
     });
+}
+
+fn place(path: Option<&Path>) -> String {
+    path.map_or("Not saved yet".into(), |path| path.display().to_string())
+}
+
+/// Where the caret is, how much is selected, and what kind of text it is.
+fn text_facts(ui: &mut Ui, file: &TextFile) {
+    let (text, selections) = (file.buffer.text(), file.buffer.selections());
+    let primary = selections.primary();
+    let (line, column) = line_column(text, primary.head);
+    let mut facts = vec![format!("Line {line}, column {column}")];
+    let count = selections.all().len();
+    if count > 1 {
+        facts.push(format!("{count} carets"));
+    } else if !primary.range().is_empty() {
+        let selected = text[primary.range()].chars().count();
+        facts.push(format!("{selected} selected"));
+    }
+    facts.push(file.editor.options.language.name().into());
+    ui.add_space(6.0);
+    for fact in facts {
+        let font = theme::sans(12.0);
+        let width = widgets::text_width(ui, &fact, font.clone()) + 1.0;
+        let (rect, response) = ui.allocate_exact_size(vec2(width + 14.0, 22.0), Sense::hover());
+        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &fact));
+        let align = Align2::LEFT_CENTER;
+        let at = rect.left_center();
+        widgets::line(ui, at, align, &fact, font, colors().muted, width);
+        response.on_hover_text(place(file.path.as_deref()));
+    }
 }
 
 /// Fades by itself; what needs attention is a toast instead.

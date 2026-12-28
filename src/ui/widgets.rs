@@ -86,12 +86,20 @@ pub(crate) fn pane<R>(
     let corner = Stroke::new(f32::from(radius) / 2.0, colors().canvas);
     let painter = ui.painter_at(rect);
     painter.rect_stroke(rect, radius, corner, StrokeKind::Outside);
-    let focused = ui
-        .memory(|memory| memory.focused())
-        .and_then(|id| ui.ctx().read_response(id))
-        .is_some_and(|focus| {
-            focus.layer_id == ui.layer_id() && rect.contains(focus.interact_rect.center())
-        });
+    // Reading a response also ends its focus after a click elsewhere. In that
+    // frame, something may have just been given the keyboard because of the click.
+    let clicked = ui.input(|input| input.pointer.any_click() || input.pointer.any_pressed());
+    let known = ui.scope_id().with((name, "focused"));
+    if !clicked {
+        let focused = ui
+            .memory(|memory| memory.focused())
+            .and_then(|id| ui.ctx().read_response(id))
+            .is_some_and(|focus| {
+                focus.layer_id == ui.layer_id() && rect.contains(focus.interact_rect.center())
+            });
+        ui.data_mut(|data| data.insert_temp(known, focused));
+    }
+    let focused = ui.data(|data| data.get_temp(known)).unwrap_or(false);
     let edge = if focused {
         colors().border.lerp_to_gamma(colors().lamp_line, 0.48)
     } else {
@@ -209,9 +217,19 @@ pub(crate) fn grip(ui: &Ui, name: &str, rect: Rect, upright: bool) -> Response {
     response
 }
 
+/// The width of what fills a menu. A menu is as wide as its widest entry, which
+/// egui finds out in a first pass that is not shown.
+fn menu_width(ui: &Ui) -> f32 {
+    if ui.is_sizing_pass() {
+        0.0
+    } else {
+        ui.available_width()
+    }
+}
+
 /// A thin line with a little space around it.
 pub(crate) fn separator(ui: &mut Ui) {
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 11.0), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(vec2(menu_width(ui), 11.0), Sense::hover());
     let stroke = Stroke::new(1.0, colors().border);
     ui.painter().hline(rect.x_range(), rect.center().y, stroke);
 }
@@ -784,7 +802,7 @@ pub(crate) fn menu_item(
     let font = theme::sans(theme::BODY);
     let keys = theme::sans(12.0);
     let width = text_width(ui, text, font.clone()) + text_width(ui, shortcut, keys.clone());
-    let width = (width + 70.0).max(ui.available_width()).max(190.0);
+    let width = (width + 70.0).max(menu_width(ui)).max(190.0);
     let (rect, response) = ui.allocate_exact_size(vec2(width, 29.0), sense);
     response.widget_info(|| WidgetInfo::labeled(Role::MenuItem, enabled, text));
     if enabled && (response.hovered() || response.has_focus()) {

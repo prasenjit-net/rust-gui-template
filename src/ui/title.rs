@@ -51,13 +51,15 @@ impl Entry {
 pub(crate) fn menus(app: &App) -> Vec<(&'static str, Vec<Vec<Entry>>)> {
     // Disabled without a selected item, so its id does not matter then.
     let item = app.selected.unwrap_or_default();
-    let any_item = app.selected.is_some();
+    let text = app.active_file();
+    let any_item = app.selected.is_some() && text.is_none();
     vec![
         (
             "File",
             vec![
                 vec![
-                    entry("New", Icon::Plus, Command::New).key("N"),
+                    entry("New checklist", Icon::Plus, Command::New).key("N"),
+                    entry("New text file", Icon::File, Command::NewText).key("Shift+N"),
                     entry("Open…", Icon::Folder, Command::Open).key("O"),
                 ],
                 vec![
@@ -76,6 +78,22 @@ pub(crate) fn menus(app: &App) -> Vec<(&'static str, Vec<Vec<Entry>>)> {
         (
             "Edit",
             vec![
+                vec![
+                    entry("Undo", Icon::Undo, Command::Undo)
+                        .key("Z")
+                        .when(text.is_some_and(|file| file.buffer.can_undo())),
+                    entry("Redo", Icon::Redo, Command::Redo)
+                        .key("Shift+Z")
+                        .when(text.is_some_and(|file| file.buffer.can_redo())),
+                ],
+                vec![
+                    entry("Find…", Icon::Search, Command::Find { replace: false })
+                        .key("F")
+                        .when(text.is_some()),
+                    entry("Replace…", Icon::Pen, Command::Find { replace: true })
+                        .key("R")
+                        .when(text.is_some()),
+                ],
                 vec![entry("Rename…", Icon::Pen, Command::AskRename(item)).when(any_item)],
                 vec![entry("Delete", Icon::Trash, Command::Delete(item)).when(any_item)],
             ],

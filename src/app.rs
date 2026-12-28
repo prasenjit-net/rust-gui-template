@@ -1,6 +1,7 @@
 //! The state of the app and everything that changes it. The window shows this
 //! state and returns [`Command`]s; menus, shortcuts, buttons and the command
 //! palette all use the same ones.
+pub(crate) mod files;
 pub(crate) mod notices;
 pub(crate) mod task;
 #[cfg(test)]
@@ -12,6 +13,7 @@ use crate::{
     ui::{self, gallery::Gallery, icons::Icon},
 };
 use eframe::egui::{Context, Key, KeyboardShortcut, Modifiers, Ui, ViewportCommand};
+use files::TextFile;
 use notices::{Draft, Notices, Severity};
 use starter_core::{Checklist, Item};
 use std::{
@@ -24,8 +26,11 @@ use task::{Outcome, Task};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Page {
     Checklist,
+    /// A text file, by its id.
+    File(u64),
     Controls,
     Lists,
+    Editor,
     Feedback,
     Charts,
     Colors,
@@ -33,9 +38,10 @@ pub(crate) enum Page {
 
 impl Page {
     /// The pages of the component gallery.
-    pub(crate) const GALLERY: [Self; 5] = [
+    pub(crate) const GALLERY: [Self; 6] = [
         Self::Controls,
         Self::Lists,
+        Self::Editor,
         Self::Feedback,
         Self::Charts,
         Self::Colors,
@@ -44,8 +50,10 @@ impl Page {
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Checklist => "Checklist",
+            Self::File(_) => "Text file",
             Self::Controls => "Controls",
             Self::Lists => "Lists and tables",
+            Self::Editor => "Text editor",
             Self::Feedback => "Feedback",
             Self::Charts => "Charts",
             Self::Colors => "Colors and type",
@@ -55,8 +63,10 @@ impl Page {
     pub(crate) fn icon(self) -> Icon {
         match self {
             Self::Checklist => Icon::Check,
+            Self::File(_) => Icon::File,
             Self::Controls => Icon::Gear,
             Self::Lists => Icon::Rows,
+            Self::Editor => Icon::Code,
             Self::Feedback => Icon::Bell,
             Self::Charts => Icon::Chart,
             Self::Colors => Icon::Sun,
@@ -70,7 +80,7 @@ pub(crate) enum SidebarView {
     Components,
 }
 
-/// The open file.
+/// The open checklist.
 #[derive(Default)]
 pub(crate) struct Document {
     /// None until it is first saved.
@@ -100,10 +110,13 @@ impl Document {
 }
 
 /// What the user was about to do when unsaved changes got in the way.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Next {
     New,
-    Open,
+    /// Open this checklist in place of the current one.
+    Open(PathBuf),
+    /// Close a text file.
+    Close(u64),
     Quit,
 }
 
@@ -124,11 +137,12 @@ pub(crate) struct Finder {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Command {
     New,
+    NewText,
     Open,
     Save,
     SaveAs,
     Quit,
-    /// Save, then go on.
+    /// Save everything that is in the way, then go on.
     SaveAnd(Next),
     /// Go on without saving.
     Discard(Next),
@@ -147,6 +161,13 @@ pub(crate) enum Command {
     Rename(u64, String),
     Delete(u64),
     UndoDelete,
+
+    /// In the active text file.
+    Undo,
+    Redo,
+    Find {
+        replace: bool,
+    },
 
     ShowSidebar(SidebarView),
     ToggleSidebar,
@@ -176,6 +197,10 @@ pub(crate) struct App {
     pub(crate) selected: Option<u64>,
     /// The last deleted item and where it was.
     deleted: Option<(usize, Item)>,
+    /// The open text files.
+    pub(crate) files: Vec<TextFile>,
+    /// The id of the last one that was opened.
+    last_file: u64,
     pub(crate) tabs: Vec<Page>,
     pub(crate) active: usize,
     pub(crate) sidebar: SidebarView,
@@ -200,6 +225,8 @@ impl Default for App {
             document: Document::new(None, Checklist::sample()),
             selected: None,
             deleted: None,
+            files: Vec::new(),
+            last_file: 0,
             tabs: vec![Page::Checklist, Page::Controls],
             active: 0,
             sidebar: SidebarView::Components,
@@ -219,34 +246,31 @@ impl Default for App {
 }
 
 impl App {
-    /// Continue where the last session ended, or with the given file.
+    /// Continue where the last session ended, and open the given file.
     pub(crate) fn restored(storage: Option<Storage>, file: Option<PathBuf>) -> Self {
         let mut app = Self::default();
-        let mut last = None;
         if let Some(storage) = &storage {
             let workspace = storage.workspace();
             app.settings = storage.settings();
             app.layout = workspace.layout;
-            // A file that is gone since is not worth an error at every start.
-            last = workspace
-                .file
-                .filter(|file| app.settings.reopen && file.exists());
+            // The checklist is last, and so in front.
+            let files = workspace.texts.into_iter().chain(workspace.file);
+            // One that is gone since is not worth an error at every start.
+            let reopen = app.settings.reopen;
+            for path in files.filter(|path| reopen && path.exists()) {
+                app.open(&path, 0.0);
+            }
         }
         app.storage = storage;
-        if let Some(path) = file.or(last) {
+        if let Some(path) = file {
             app.open(&path, 0.0);
         }
         app
     }
 
-    fn open(&mut self, path: &Path, now: f64) {
-        match starter_core::load(path) {
-            Ok(content) => {
-                self.replace_document(Document::new(Some(absolute(path)), content));
-                self.remember_workspace(now);
-            }
-            Err(error) => self.report(error.to_string(), now),
-        }
+    fn show_checklist(&mut self, path: PathBuf, content: Checklist, now: f64) {
+        self.replace_document(Document::new(Some(path), content));
+        self.remember_workspace(now);
     }
 
     fn replace_document(&mut self, document: Document) {
@@ -257,8 +281,15 @@ impl App {
         self.show_page(Page::Checklist);
     }
 
-    /// Returns whether everything is saved now.
-    fn save(&mut self, ask_path: bool, now: f64) -> bool {
+    /// Save what is on this page. Returns whether it is saved now.
+    fn save(&mut self, page: Option<Page>, ask_path: bool, now: f64) -> bool {
+        match page {
+            Some(Page::File(id)) => self.save_text(id, ask_path, now),
+            _ => self.save_checklist(ask_path, now),
+        }
+    }
+
+    fn save_checklist(&mut self, ask_path: bool, now: f64) -> bool {
         let path = match &self.document.path {
             Some(path) if !ask_path => path.clone(),
             _ => {
@@ -266,7 +297,8 @@ impl App {
                     || format!("{}.json", self.document.content.title.trim()),
                     |_| self.document.name(),
                 );
-                let Some(path) = file_dialog().set_file_name(name).save_file() else {
+                let dialog = rfd::FileDialog::new().add_filter("Checklist", &["json"]);
+                let Some(path) = dialog.set_file_name(name).save_file() else {
                     return false;
                 };
                 path
@@ -288,12 +320,44 @@ impl App {
         true
     }
 
+    /// The pages with changes that this would lose.
+    pub(crate) fn at_risk(&self, next: &Next) -> Vec<Page> {
+        let mut pages = match next {
+            Next::New | Next::Open(_) => vec![Page::Checklist],
+            Next::Close(id) => vec![Page::File(*id)],
+            Next::Quit => {
+                let files = self.files.iter().map(|file| Page::File(file.id));
+                std::iter::once(Page::Checklist).chain(files).collect()
+            }
+        };
+        pages.retain(|page| self.dirty(*page));
+        pages
+    }
+
+    /// Whether there is something to save on this page.
+    pub(crate) fn dirty(&self, page: Page) -> bool {
+        match page {
+            Page::Checklist => self.document.dirty(),
+            Page::File(id) => self.file(id).is_some_and(|file| file.buffer.is_dirty()),
+            _ => false,
+        }
+    }
+
+    /// What the tab of this page says.
+    pub(crate) fn name(&self, page: Page) -> String {
+        match page {
+            Page::Checklist => self.document.name(),
+            Page::File(id) => self.file(id).map(TextFile::name).unwrap_or_default(),
+            _ => page.name().into(),
+        }
+    }
+
     /// Do it now, or ask first if changes would be lost.
     fn go_on(&mut self, next: Next, ctx: &Context) {
-        if self.document.dirty() {
-            self.dialog = Some(Dialog::Unsaved(next));
-        } else {
+        if self.at_risk(&next).is_empty() {
             self.finish(next, ctx);
+        } else {
+            self.dialog = Some(Dialog::Unsaved(next));
         }
     }
 
@@ -301,11 +365,11 @@ impl App {
         self.dialog = None;
         match next {
             Next::New => self.replace_document(Document::new(None, Checklist::new("Untitled"))),
-            Next::Open => {
-                if let Some(path) = file_dialog().pick_file() {
-                    self.open(&path, now(ctx));
-                }
-            }
+            Next::Open(path) => match starter_core::load(&path) {
+                Ok(content) => self.show_checklist(path, content, now(ctx)),
+                Err(error) => self.report(error.to_string(), now(ctx)),
+            },
+            Next::Close(id) => self.close_file(id, now(ctx)),
             Next::Quit => {
                 self.quitting = true;
                 ctx.send_viewport_cmd(ViewportCommand::Close);
@@ -321,6 +385,11 @@ impl App {
     fn remember_workspace(&mut self, now: f64) {
         let workspace = Workspace {
             file: self.document.path.clone(),
+            texts: self
+                .files
+                .iter()
+                .filter_map(|file| file.path.clone())
+                .collect(),
             layout: self.layout,
         };
         let storage = self.storage.as_ref();
@@ -346,14 +415,31 @@ impl App {
             self.tabs.push(page);
             self.tabs.len() - 1
         });
+        self.focus_text();
     }
 
-    fn close_tab(&mut self, index: usize) {
+    /// A text that comes to the front can be typed in at once.
+    fn focus_text(&mut self) {
+        if let Some(file) = self.active_file_mut() {
+            file.focus = true;
+        }
+    }
+
+    /// Closing the tab of a text file closes the file.
+    fn close_tab(&mut self, index: usize, ctx: &Context) {
+        match self.tabs.get(index) {
+            Some(Page::File(id)) => self.go_on(Next::Close(*id), ctx),
+            _ => self.remove_tab(index),
+        }
+    }
+
+    fn remove_tab(&mut self, index: usize) {
         if index < self.tabs.len() {
             self.tabs.remove(index);
             if index < self.active || self.active >= self.tabs.len() {
                 self.active = self.active.saturating_sub(1);
             }
+            self.focus_text();
         }
     }
 
@@ -385,24 +471,34 @@ impl App {
         let now = now(ctx);
         match command {
             Command::New => self.go_on(Next::New, ctx),
-            Command::Open => self.go_on(Next::Open, ctx),
+            Command::NewText => self.add_file(None, String::new()),
+            Command::Open => {
+                if let Some(path) = rfd::FileDialog::new().pick_file() {
+                    self.open(&path, now);
+                }
+            }
             Command::Quit => self.go_on(Next::Quit, ctx),
             Command::Save => {
-                self.save(false, now);
+                self.save(self.page(), false, now);
             }
             Command::SaveAs => {
-                self.save(true, now);
+                self.save(self.page(), true, now);
             }
             Command::SaveAnd(next) => {
-                if self.save(false, now) {
+                let pages = self.at_risk(&next);
+                let mut pages = pages.into_iter();
+                if pages.all(|page| self.save(Some(page), false, now)) {
                     self.finish(next, ctx);
                 }
             }
             Command::Discard(next) => self.finish(next, ctx),
 
             Command::Show(page) => self.show_page(page),
-            Command::Activate(index) => self.active = index.min(self.tabs.len().saturating_sub(1)),
-            Command::CloseTab(index) => self.close_tab(index),
+            Command::Activate(index) => {
+                self.active = index.min(self.tabs.len().saturating_sub(1));
+                self.focus_text();
+            }
+            Command::CloseTab(index) => self.close_tab(index, ctx),
             Command::MoveTab { from, to } => self.move_tab(from, to),
 
             Command::AddItem(title) => {
@@ -442,6 +538,8 @@ impl App {
                     self.notices.retract("deleted");
                 }
             }
+
+            Command::Undo | Command::Redo | Command::Find { .. } => self.edit_text(&command),
 
             Command::ShowSidebar(view) => {
                 self.sidebar = view;
@@ -491,10 +589,16 @@ impl App {
             Command::ClearNotices => self.notices.clear(),
 
             Command::OpenFinder => self.finder = Some(Finder::default()),
-            Command::CloseFinder => self.finder = None,
+            Command::CloseFinder => {
+                self.finder = None;
+                self.focus_text();
+            }
             Command::AskSettings => self.dialog = Some(Dialog::Settings),
             Command::AskAbout => self.dialog = Some(Dialog::About),
-            Command::CloseDialog => self.dialog = None,
+            Command::CloseDialog => {
+                self.dialog = None;
+                self.focus_text();
+            }
         }
     }
 
@@ -517,7 +621,7 @@ impl App {
         let ctx = ui.ctx().clone();
         self.receive(now(&ctx));
         let closing = ctx.input(|input| input.viewport().close_requested());
-        if closing && !self.quitting && self.document.dirty() {
+        if closing && !self.quitting && !self.at_risk(&Next::Quit).is_empty() {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             self.go_on(Next::Quit, &ctx);
         }
@@ -540,8 +644,10 @@ impl App {
     /// The menus show these keys; `ui/title.rs` names them.
     fn shortcut(&self, ui: &mut Ui) -> Option<Command> {
         let command = Modifiers::COMMAND;
+        let text = self.active_file().is_some();
         // Longer combinations first: the shorter one would match them too.
         let shortcuts = [
+            (command | Modifiers::SHIFT, Key::N, Command::NewText),
             (command | Modifiers::SHIFT, Key::S, Command::SaveAs),
             (command, Key::S, Command::Save),
             (command, Key::N, Command::New),
@@ -555,11 +661,20 @@ impl App {
             (command, Key::Comma, Command::AskSettings),
             (command, Key::Q, Command::Quit),
         ];
-        shortcuts.into_iter().find_map(|(modifiers, key, command)| {
-            let shortcut = KeyboardShortcut::new(modifiers, key);
-            ui.input_mut(|input| input.consume_shortcut(&shortcut))
-                .then_some(command)
-        })
+        // The editor itself knows those for Undo and Redo.
+        let find = [
+            (command, Key::F, Command::Find { replace: false }),
+            (command, Key::R, Command::Find { replace: true }),
+        ];
+        let find = find.into_iter().filter(|_| text);
+        shortcuts
+            .into_iter()
+            .chain(find)
+            .find_map(|(modifiers, key, command)| {
+                let shortcut = KeyboardShortcut::new(modifiers, key);
+                ui.input_mut(|input| input.consume_shortcut(&shortcut))
+                    .then_some(command)
+            })
     }
 }
 
@@ -575,10 +690,6 @@ impl eframe::App for App {
 
 fn now(ctx: &Context) -> f64 {
     ctx.input(|input| input.time)
-}
-
-fn file_dialog() -> rfd::FileDialog {
-    rfd::FileDialog::new().add_filter("Checklist", &["json"])
 }
 
 /// Stands for something slow. Real work reports in the same way.

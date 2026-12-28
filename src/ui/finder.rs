@@ -71,6 +71,14 @@ fn find(app: &App, text: &str) -> Vec<(Hit, Vec<usize>)> {
             command: Command::Show(page),
         });
     }
+    for file in &app.files {
+        hits.push(Hit {
+            name: file.name(),
+            icon: Icon::File,
+            remark: "Open file".into(),
+            command: Command::Show(Page::File(file.id)),
+        });
+    }
     let entries = title::menus(app).into_iter().flat_map(|(_, groups)| groups);
     let entries = entries.flatten().filter(|entry| entry.enabled);
     hits.extend(entries.map(Hit::from));

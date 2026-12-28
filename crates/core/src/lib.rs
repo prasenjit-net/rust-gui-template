@@ -4,4 +4,4 @@ mod checklist;
 mod file;
 
 pub use checklist::{Checklist, Item, Priority, Progress};
-pub use file::{FileError, load, save, save_private};
+pub use file::{FileError, MAX_TEXT, load, load_text, save, save_private, save_text};

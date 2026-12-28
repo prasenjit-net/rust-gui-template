@@ -1,0 +1,5 @@
+label=YAML
+filenames=.clang-format .clang-tidy .yamllint
+extensions=yaml yml
+lexer=yaml
+line_comment=#

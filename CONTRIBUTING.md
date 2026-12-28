@@ -16,8 +16,9 @@ directly.
 | Folder | What it does |
 | --- | --- |
 | `crates/core` | The document, its rules and its file format. Knows nothing about windows. |
+| `crates/editor` | The text editor, for any egui app. `src/text/` has the text, its carets and its history, and knows nothing about windows either. |
 | `src/app.rs` | The state of the app, and `Command`: everything that can be done to it. |
-| `src/app/` | Notices, background tasks, and tests that drive the whole window. |
+| `src/app/` | Text files, notices, background tasks, and tests that drive the whole window. |
 | `src/ui/` | Draws the state and returns commands. |
 | `src/ui/theme.rs`, `widgets.rs`, `icons.rs` | The colors, components and icons that all pages share. |
 | `src/ui/gallery/` | Every component in every state. |
@@ -41,11 +42,25 @@ them out. Menus, shortcuts, buttons and the palette therefore always do the same
 `settings_form` in `src/ui/dialog.rs`. Older settings files keep working, because missing fields
 get their default.
 
+**A language for the editor:** describe it in
+[crates/editor/syntaxes](crates/editor/syntaxes/README.md).
+
+**An option or key of the editor:** options are in `Options` in `crates/editor/src/lib.rs`, with a
+switch on the gallery page. Keys that move or select are in `commands.rs` there, and those that
+change the text in `input.rs`. What they do belongs to `Buffer`, with a test on plain text.
+
 **A component or color:** read [docs/DESIGN.md](docs/DESIGN.md) first, and add the component to the
 gallery.
 
 **Something slow:** run it with `Task::start`. Nothing that `ui` calls may wait for a file or the
 network.
+
+## Without the editor
+
+Remove `crates/editor`, `src/app/files.rs`, `src/app/tests/text_files.rs`, `src/ui/editor.rs` and
+`src/ui/gallery/editor.rs`, and the two entries for the crate in `Cargo.toml`. The compiler then
+points at what is left: the pages `File` and `Editor`, the commands `NewText`, `Undo`, `Redo` and
+`Find`, `Next::Close`, the `syntax` colors, and the setting for the text size.
 
 ## Release
 
